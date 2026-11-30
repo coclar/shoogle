@@ -17,6 +17,9 @@ LOG10YR3_TO_S2D = jnp.log10((1.0 * u.yr**3).to_value("s ** 2 * d"))
 INVYR_TO_INVDAY = (1.0 / u.yr).to_value("1/d")
 
 from pint.templates.lcprimitives import LCPrimitive
+from pint.templates.lctemplate import LCTemplate, prim_io
+from pint.templates.lceprimitives import LCEGaussian
+from pint.templates.lcenorm import ENormAngles
 
 MAXWRAPS = 2
 wraps = jnp.arange(-MAXWRAPS, MAXWRAPS + 1)
