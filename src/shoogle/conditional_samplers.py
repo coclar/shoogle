@@ -417,6 +417,16 @@ class TemplateSampler(object):
         )
         self.A_0 *= 0.999  # This prevents nasty numerical issues...
 
+        mask = np.where(self.A_0 > 0.0)
+        if len(mask[0]) != len(self.A_0):
+            print(
+                "Warning, a peak had amplitude=0 in the initial template, and will therefore be dropped."
+            )
+
+        self.A_0 = self.A_0[mask]
+        self.mu_0 = self.mu_0[mask]
+        self.sigma_0 = self.sigma_0[mask]
+
         # Choose the "best" peak as an anchor, and put it in the first position
         peak_max = self.A_0 / self.sigma_0
         i0 = np.argsort(peak_max)[::-1]
