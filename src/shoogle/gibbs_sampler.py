@@ -939,16 +939,23 @@ class Gibbs(object):
 
         update = int(np.ceil(update / chains)) * chains
         max_len = int(np.ceil(max_iterations / update)) * update
+        max_samples_per_chain = int(np.ceil(max_len / chains))
 
-        self.timing_chain = jnp.zeros((chains, max_len, self.n_timing_pars))
-        self.template_chain = jnp.zeros((chains, max_len, len(self.tau_sampler.tau_0)))
-        self.loglike_chain = jnp.zeros((chains, max_len))
+        self.timing_chain = jnp.zeros(
+            (chains, max_samples_per_chain, self.n_timing_pars)
+        )
+        self.template_chain = jnp.zeros(
+            (chains, max_samples_per_chain, len(self.tau_sampler.tau_0))
+        )
+        self.loglike_chain = jnp.zeros((chains, max_samples_per_chain))
 
         if self.nhyp > 0:
-            self.hyp_chain = jnp.zeros((chains, max_len, self.nhyp))
+            self.hyp_chain = jnp.zeros((chains, max_samples_per_chain, self.nhyp))
 
         if self.has_OPV:
-            self.opv_amps_chain = jnp.zeros((chains, max_len, 2 * self.nOPVfreqs))
+            self.opv_amps_chain = jnp.zeros(
+                (chains, max_samples_per_chain, 2 * self.nOPVfreqs)
+            )
 
         c = 0
         n_acor = 0
@@ -988,7 +995,7 @@ class Gibbs(object):
 
         batch_steps = update // chains
 
-        while (n_acor < n_acor_target) and (c < max_len):
+        while (n_acor < n_acor_target) and (c < max_samples_per_chain):
             keys = (
                 jax.vmap(jax.random.split, (0, None))(next_keys, (batch_steps + 1))
             ).reshape(batch_steps + 1, chains)
