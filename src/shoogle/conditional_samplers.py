@@ -417,15 +417,13 @@ class TemplateSampler(object):
         )
         self.A_0 *= 0.999  # This prevents nasty numerical issues...
 
-        mask = np.where(self.A_0 > 0.0)
-        if len(mask[0]) != len(self.A_0):
-            print(
-                "Warning, a peak had amplitude=0 in the initial template, and will therefore be dropped."
-            )
-
-        self.A_0 = self.A_0[mask]
-        self.mu_0 = self.mu_0[mask]
-        self.sigma_0 = self.sigma_0[mask]
+        for k in range(len(self.A_0)):
+            if self.A_0[k] == 0.0:
+                self.A_0 *= 0.99
+                self.A_0[k] = 0.01
+                print(
+                    "Warning, a peak had amplitude=0 in the initial template, setting this to 0.01"
+                )
 
         # Choose the "best" peak as an anchor, and put it in the first position
         peak_max = self.A_0 / self.sigma_0
@@ -451,7 +449,16 @@ class TemplateSampler(object):
         self.maxlogsigma = jnp.log(maxsigma)
         self.w = jnp.array(weights)
 
-        self.default_hyp = jnp.array([1.0, 0.1, 1.0, 0.5, 3.0])
+        # Values chosen from hierarchical modelling of GPTA DR2 pulse profiles
+        self.default_hyp = jnp.array(
+            [
+                2.0,  # Amplitude dirichlet alpha
+                0.055,  # Expectation value of unpulsed component
+                0.85,  # Phase difference dirichlet alpha
+                0.01,  # Peak width inverse-gamma alpha parameter
+                1.8,  # Minimum S/N (determines inverse-gamma beta parameter)
+            ]
+        )
 
     def template(self, tau, phases):
         """
@@ -920,7 +927,19 @@ class EdepTemplateSampler(TemplateSampler):
             self.log10Emax - self.log10Emin
         )
 
-        self.default_hyp = jnp.array([1.5, 0.1, 1.0, 0.05, 3.0, 0.5, 0.01, 0.5])
+        # Values chosen from hierarchical modelling of GPTA DR2 pulse profiles
+        self.default_hyp = jnp.array(
+            [
+                1.35,  # Amplitude dirichlet alpha
+                0.055,  # Expectation value of unpulsed component
+                0.85,  # Phase difference dirichlet alpha
+                0.02,  # Peak width inverse-gamma alpha parameter
+                2.1,  # Minimum S/N (determines inverse-gamma beta parameter)
+                0.45,  # Prior width on dlog(A)/dlog10(E)
+                0.003,  # Prior width on dmu / dlog10(E)
+                0.4,  # Prior width on dlog(sigma)/dlog10(E)
+            ]
+        )
 
     def template(self, tau, phases, log10E):
         """
