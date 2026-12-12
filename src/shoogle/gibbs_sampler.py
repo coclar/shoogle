@@ -17,7 +17,7 @@ from shoogle.utils import *
 from shoogle.noise_models import FlatTailBrokenPowerLaw
 from shoogle.conditional_samplers import *
 
-from blackjax.diagnostics import effective_sample_size as ESS_fn
+from emcee.autocorr import integrated_time
 import jax
 import jax.numpy as jnp
 
@@ -918,7 +918,9 @@ class Gibbs(object):
 
         state = self.initial_state
 
-        progress = tqdm(total=max_iterations, desc="Gibbs sampling", smoothing=0.0)
+        progress = tqdm(
+            total=max_iterations * chains, desc="Gibbs sampling", smoothing=0.0
+        )
 
         def update_progress(steps):
             progress.update(int(steps))
@@ -937,28 +939,24 @@ class Gibbs(object):
         progress.start_t = start_time
         progress.last_print_t = start_time
 
-        update = int(np.ceil(update / chains)) * chains
-        max_len = int(np.ceil(max_iterations / update)) * update
-        max_samples_per_chain = int(np.ceil(max_len / chains))
+        update = int(np.ceil(update))
 
-        self.timing_chain = jnp.zeros(
-            (chains, max_samples_per_chain, self.n_timing_pars)
-        )
+        self.timing_chain = jnp.zeros((chains, max_iterations, self.n_timing_pars))
         self.template_chain = jnp.zeros(
-            (chains, max_samples_per_chain, len(self.tau_sampler.tau_0))
+            (chains, max_iterations, len(self.tau_sampler.tau_0))
         )
-        self.loglike_chain = jnp.zeros((chains, max_samples_per_chain))
+        self.loglike_chain = jnp.zeros((chains, max_iterations))
 
         if self.nhyp > 0:
-            self.hyp_chain = jnp.zeros((chains, max_samples_per_chain, self.nhyp))
+            self.hyp_chain = jnp.zeros((chains, max_iterations, self.nhyp))
 
         if self.has_OPV:
             self.opv_amps_chain = jnp.zeros(
-                (chains, max_samples_per_chain, 2 * self.nOPVfreqs)
+                (chains, max_iterations, 2 * self.nOPVfreqs)
             )
 
         c = 0
-        n_acor = 0
+        ESS_min = 0
 
         next_keys = jax.random.split(self.initial_key, chains)
 
@@ -969,8 +967,8 @@ class Gibbs(object):
         tau_diverged = 0
         hyp_diverged = 0
 
-        headings1 = ["Samples", "Eff. samples", "Eff. samples"]
-        headings2 = ["", "(templates)", "(timing)"]
+        headings1 = ["Autocorr time", "Steps", "Eff. samples", "Eff. samples"]
+        headings2 = ["", "(per chain)", "(templates)", "(timing)"]
         if self.nhyp > 0:
             headings1 += ["Eff. samples"]
             headings2 += ["(hyperpars)"]
@@ -993,9 +991,9 @@ class Gibbs(object):
         tqdm.write(heading_line2)
         tqdm.write("-" * len(heading_line2))
 
-        batch_steps = update // chains
+        batch_steps = update
 
-        while (n_acor < n_acor_target) and (c < max_samples_per_chain):
+        while (ESS_min < n_acor_target) and (c < max_iterations):
             keys = (
                 jax.vmap(jax.random.split, (0, None))(next_keys, (batch_steps + 1))
             ).reshape(batch_steps + 1, chains)
@@ -1067,41 +1065,83 @@ class Gibbs(object):
                 of = outputfile + f"_{chain:d}"
                 np.savez(of, **output_dict)
 
-            ESS_tau = int(ESS_fn(self.template_chain[:, : c + batch_steps]).min())
-            ESS_theta = int(ESS_fn(self.timing_chain[:, : c + batch_steps]).min())
+            half = (c + batch_steps) // 2
+            tau_acor = integrated_time(
+                self.template_chain[:, half : c + batch_steps].transpose(1, 0, 2), tol=0
+            )
+            theta_acor = integrated_time(
+                self.timing_chain[:, half : c + batch_steps].transpose(1, 0, 2), tol=0
+            )
+            max_acor = np.max(theta_acor)
 
-            vals = [(c + batch_steps) * chains, ESS_tau, ESS_theta]
+            if self.nhyp > 0:
+                hyp_acor = integrated_time(
+                    self.hyp_chain[:, half : c + batch_steps].transpose(1, 0, 2), tol=0
+                )
+                max_acor = np.maximum(max_acor, np.max(hyp_acor))
+
+            if self.has_OPV:
+                opv_acor = integrated_time(
+                    self.opv_amps_chain[:, half : c + batch_steps].transpose(1, 0, 2),
+                    tol=0,
+                )
+                max_acor = np.maximum(max_acor, np.max(opv_acor))
+
+            burnin = np.minimum((c + batch_steps) // 2, 10 * int(max_acor))
+
+            tau_acor = integrated_time(
+                self.template_chain[:, burnin : c + batch_steps].transpose(1, 0, 2),
+                tol=0,
+            )
+            theta_acor = integrated_time(
+                self.timing_chain[:, burnin : c + batch_steps].transpose(1, 0, 2), tol=0
+            )
+
+            ESS_tau = int(chains * (c + batch_steps - burnin) / np.max(tau_acor))
+            ESS_theta = int(chains * (c + batch_steps - burnin) / np.max(theta_acor))
+
+            max_acor = np.max(theta_acor)
+
+            vals = np.array([0, (c + batch_steps), ESS_tau, ESS_theta])
 
             ESS_all = jnp.array([ESS_theta])
 
             if self.nhyp > 0:
-                ESS_hyp = int(ESS_fn(self.hyp_chain[:, : c + batch_steps]).min())
+                hyp_acor = integrated_time(
+                    self.hyp_chain[:, burnin : c + batch_steps].transpose(1, 0, 2),
+                    tol=0,
+                )
+                ESS_hyp = int(chains * (c + batch_steps - burnin) / np.max(hyp_acor))
                 ESS_all = jnp.append(ESS_all, ESS_hyp)
-                vals.append(ESS_hyp)
+                vals = np.append(vals, ESS_hyp)
+                max_acor = np.maximum(max_acor, np.max(hyp_acor))
 
             if self.has_OPV:
-                ESS_OPV = int(ESS_fn(self.opv_amps_chain[:, : c + batch_steps]).min())
+                opv_acor = integrated_time(
+                    self.opv_amps_chain[:, burnin : c + batch_steps].transpose(1, 0, 2),
+                    tol=0,
+                )
+                ESS_OPV = int(chains * (c + batch_steps - burnin) / np.max(opv_acor))
                 ESS_all = jnp.append(ESS_all, ESS_OPV)
-                vals.append(ESS_OPV)
+                vals = np.append(vals, ESS_OPV)
+                max_acor = np.maximum(max_acor, np.max(opv_acor))
 
-            vals.append(tau_diverged)
+            vals = np.append(vals, tau_diverged)
             if self.nhyp > 0:
-                vals.append(hyp_diverged)
+                vals = np.append(vals, hyp_diverged)
+            vals[0] = max_acor
             data_fmt = "{:>14}"
             info_line = "|" + "|".join(data_fmt.format(val) for val in vals) + "|"
             tqdm.write(info_line)
 
             ESS_min = np.min(ESS_all)
-            n_acor = ESS_min
             c += batch_steps
 
-            acor_time = c / n_acor
-
-            progress.reset(
-                total=int(jnp.ceil(acor_time * n_acor_target / batch_steps))
-                * batch_steps
-                * chains
+            total = int(
+                np.ceil((burnin + ((c - burnin) * n_acor_target / ESS_min)) * chains)
             )
+
+            progress.reset(total=total)
             progress.start_t = start_time
             progress.last_print_t = start_time
 
