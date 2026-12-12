@@ -693,7 +693,6 @@ class TemplateSampler(object):
 
         print("Optimising template before burn-in:", logL0, "->", logL1)
         self.tau_0 = self._samples_to_phys(x1, self.default_hyp)[0]
-        x0 = self._phys_to_samples(self.tau_0)
 
         warmup = blackjax.window_adaptation(
             blackjax.nuts,
@@ -706,7 +705,7 @@ class TemplateSampler(object):
         warmup_key, sample_key = jax.random.split(rng_key, 2)
 
         with blackjax.progress_bar(label="Template sampler tuning", print_rate=1):
-            (state, parameters), info = warmup.run(warmup_key, x0, num_steps=2000)
+            (state, parameters), info = warmup.run(warmup_key, x1, num_steps=2000)
 
         self.nuts_params = parameters
         step_fn = blackjax.nuts.build_kernel()
@@ -727,61 +726,28 @@ class TemplateSampler(object):
             return state, info
 
         self.kernel = kernel
+        self.initial_position = state.position
 
         return self._samples_to_phys(state.position, self.default_hyp)[0], sample_key
 
-    def sample(self, tau, phases, key, num_samples=1000):
+    def sample(self, position, phases, key, num_samples=1000):
+        """Draw a template NUTS position conditional on the photon phases.
+
+        Takes an unconstrained starting position and returns the new position,
+        the next random key, and the final NUTS step's acceptance rate,
+        divergence flag, and integration step count.
         """
-        Run the blackjax NUTS sampler to estimate parameters of the template
-
-        Parameters
-        ----------
-
-        tau       :   jax.numpy.ndarray
-                      Template pulse profile parameters
-
-        phases    :   jax.numpy.ndarray
-                      Photon phases
-
-        key       :   jax PRNGKeyArray
-                      Random number key
-
-        num_samples : Number of samples to draw, default = 1000
-
-        Returns
-        ----------
-        sample     :   jnp.ndarray of dtype float32
-                       A new draw of the physical template parameters
-                       (amplitudes, positions, widths).
-
-        key        :   A new PRNG key
-
-        accept0    :   float
-                       Acceptance rate of the final NUTS step.
-
-        diverged0  :   bool
-                       Whether the final NUTS step diverged.
-
-        step_size  :   float
-                       Integration step size used for the final NUTS step.
-        """
-
-        x0 = self._phys_to_samples(tau)
-
-        # Make sure starting point isn't too close to a boundary
-        x0 = jnp.clip(x0, -10, 10)
-
+        position = jnp.clip(position, -10, 10)
         logprob_fn = lambda x: self._log_post(x, phases, self.default_hyp)
-        state = blackjax.nuts.init(x0, logprob_fn)
+        state = blackjax.nuts.init(position, logprob_fn)
 
         step_size = self.nuts_params["step_size"]
         one_step = lambda state, key: self.kernel(key, state, phases, step_size)
         tau_keys = jax.random.split(key, num_samples + 1)
 
         state, infos = jax.lax.scan(one_step, state, tau_keys[:-1])
-        sample = self._samples_to_phys(state.position, self.default_hyp)[0]
         return (
-            sample,
+            state.position,
             tau_keys[-1],
             infos.acceptance_rate[-1],
             infos.is_divergent[-1],
@@ -836,51 +802,6 @@ class TemplateSampler(object):
         )
 
         return logL
-
-    def sample_tau_given_theta(self, tau, phases, key, num_steps=10):
-        """
-        Obtain one sample from the conditional distribution of tau
-
-        Parameters
-        ----------
-
-        tau        :  jax.numpy.ndarray
-                      Template pulse profile parameters,
-                      used as the starting point for the sampler
-
-        phases     :  jax.numpy.ndarray
-                      Photon phases
-
-        key        :  jax PRNGKeyArray
-                      Random number key
-
-        num_steps  : Number of steps to run before drawing a sample
-                      to reduce dependence on the starting point,
-                      default = 10
-
-        Returns
-        -------
-
-        sample     :  jax.numpy.ndarray
-                      A new sample of the template pulse profile parameters
-
-        key        :  jax PRNGKeyArray
-                      New random number key
-
-        accept0    :  float
-                      Acceptance rate of the final NUTS step
-
-        diverged0  :  bool
-                      Whether the final NUTS step diverged
-
-        step_size  :  float
-                      Integration step size used for the final NUTS step
-        """
-
-        sample, key, accept0, diverged0, step_size = self.sample(
-            tau, phases, key, num_steps
-        )
-        return sample, key, accept0, diverged0, step_size
 
 
 class EdepTemplateSampler(TemplateSampler):

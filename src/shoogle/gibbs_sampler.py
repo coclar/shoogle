@@ -745,6 +745,7 @@ class Gibbs(object):
         if not hasattr(self.tau_sampler, "kernel"):
             tau, key = self.tau_sampler.setup_sampler(jphi - phase_shifts, key)
             print()
+        template_position = self.tau_sampler.initial_position
 
         if self.nhyp > 0:
             for it in range(100):
@@ -765,20 +766,23 @@ class Gibbs(object):
                 print()
 
         if self.nhyp > 0:
-            state = (phase_shifts, tau, hyp)
+            state = (phase_shifts, template_position, hyp)
 
             @jax.jit
             def gibbs_sampling_loop(state, key):
 
                 phase_shifts = state[0]
-                tau = state[1]
+                template_position = state[1]
                 hyp = state[2]
 
-                tau, key, tau_accept0, tau_diverged0, tau_step_size = (
-                    self.tau_sampler.sample_tau_given_theta(
-                        tau, jphi - phase_shifts, key, num_NUTS_steps
+                template_position, key, tau_accept0, tau_diverged0, tau_step_size = (
+                    self.tau_sampler.sample(
+                        template_position, jphi - phase_shifts, key, num_NUTS_steps
                     )
                 )
+                tau = self.tau_sampler._samples_to_phys(
+                    template_position, self.tau_sampler.default_hyp
+                )[0]
                 mu_z, sigma_z, key = self.zm_sampler.sample_z_given_theta_tau(
                     tau, jphi - phase_shifts, key
                 )
@@ -795,7 +799,7 @@ class Gibbs(object):
                 )
                 logL = self.tau_sampler._log_like(tau, jphi - phase_shifts)
 
-                return (phase_shifts, tau, hyp), (
+                return (phase_shifts, template_position, hyp), (
                     tau,
                     tau_accept0,
                     tau_diverged0,
@@ -809,7 +813,7 @@ class Gibbs(object):
                 )
 
         else:
-            state = (phase_shifts, tau)
+            state = (phase_shifts, template_position)
 
             inv_prior_cov = jnp.array(self.inv_prior_cov)
 
@@ -817,13 +821,16 @@ class Gibbs(object):
             def gibbs_sampling_loop(state, key):
 
                 phase_shifts = state[0]
-                tau = state[1]
+                template_position = state[1]
 
-                tau, key, tau_accept0, tau_diverged0, tau_step_size = (
-                    self.tau_sampler.sample_tau_given_theta(
-                        tau, jphi - phase_shifts, key, num_NUTS_steps
+                template_position, key, tau_accept0, tau_diverged0, tau_step_size = (
+                    self.tau_sampler.sample(
+                        template_position, jphi - phase_shifts, key, num_NUTS_steps
                     )
                 )
+                tau = self.tau_sampler._samples_to_phys(
+                    template_position, self.tau_sampler.default_hyp
+                )[0]
                 mu_z, sigma_z, key = self.zm_sampler.sample_z_given_theta_tau(
                     tau, jphi - phase_shifts, key
                 )
@@ -834,7 +841,7 @@ class Gibbs(object):
                 )
                 logL = self.tau_sampler._log_like(tau, jphi - phase_shifts)
 
-                return (phase_shifts, tau), (
+                return (phase_shifts, template_position), (
                     tau,
                     tau_accept0,
                     tau_diverged0,
