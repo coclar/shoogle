@@ -661,7 +661,7 @@ class GibbsResults(object):
 
     def plot_templates(self, ax, xbins=50, num_samples=100):
 
-        tau = self.template_MAP
+        tau = np.asarray(self.template_MAP, dtype="float32")
 
         phi_vec = np.arange(0, 1.0, 0.001)
 
@@ -693,7 +693,7 @@ class GibbsResults(object):
         for i in np.random.choice(
             np.arange(np.shape(self.template_chain)[0]), replace=True, size=num_samples
         ):
-            tau = self.template_chain[i, :]
+            tau = np.asarray(self.template_chain[i, :], dtype="float32")
             if self.psr.Edep:
                 ax.plot(
                     phi_vec,

@@ -872,7 +872,7 @@ class EdepTemplateSampler(TemplateSampler):
                 0.02,  # Peak width inverse-gamma alpha parameter
                 2.1,  # Minimum S/N (determines inverse-gamma beta parameter)
                 0.45,  # Prior width on dlog(A)/dlog10(E)
-                0.003,  # Prior width on dmu / dlog10(E)
+                0.006,  # Prior width on dmu / dlog10(E)
                 0.4,  # Prior width on dlog(sigma)/dlog10(E)
             ]
         )
