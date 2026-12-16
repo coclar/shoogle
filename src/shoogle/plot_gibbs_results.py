@@ -586,18 +586,23 @@ class GibbsResults(object):
 
     def plot_radio_resids(self, ax=None):
 
-        if ax is None:
-            fig, ax = plt.subplots(2, 2, sharex="col", figsize=(15, 10))
-
-        ophi = np.mod(
-            (self.psr.radio_t - self.psr.timing_model.TASC.quantity.tdb.mjd)
-            / self.psr.PB0.to_value("d"),
-            1.0,
+        ophi = self.MAP_timing_model.orbital_phase(
+            self.psr.radio_toas, anom="mean", radians=False
         )
+
+        if ax is None:
+            if ophi is None:
+                fig, ax = plt.subplots(2, 1, sharex="col", figsize=(10, 10))
+                ax = ax[:, None]
+            else:
+                fig, ax = plt.subplots(
+                    2, 2, sharex="col", sharey="row", figsize=(15, 10)
+                )
+
         ax[0, 0].errorbar(
             self.psr.radio_t,
             self.psr.radio_resids,
-            yerr=self.psr.radio_toa_uncerts,
+            yerr=self.psr.radio_resid_uncertainties,
             color="red",
             ls="none",
             marker="x",
@@ -605,34 +610,37 @@ class GibbsResults(object):
         ax[1, 0].errorbar(
             self.psr.radio_t,
             self.radio_resids_MAP,
-            yerr=self.psr.radio_toa_uncerts,
-            color="green",
-            ls="none",
-            marker="x",
-        )
-        ax[0, 1].errorbar(
-            ophi,
-            self.psr.radio_resids,
-            yerr=self.psr.radio_toa_uncerts,
-            color="red",
-            ls="none",
-            marker="x",
-        )
-        ax[1, 1].errorbar(
-            ophi,
-            self.radio_resids_MAP,
-            yerr=self.psr.radio_toa_uncerts,
+            yerr=self.psr.radio_resid_uncertainties,
             color="green",
             ls="none",
             marker="x",
         )
 
         ax[1, 0].set_xlabel("Time (MJD)")
-        ax[1, 1].set_xlabel("Orbital phase")
         ax[0, 0].set_ylabel("Pre-fit residual")
         ax[1, 0].set_ylabel("Post-fit residual")
-        ax[0, 1].set_ylabel("Pre-fit residual")
-        ax[1, 1].set_ylabel("Post-fit residual")
+
+        if ophi is not None:
+            ax[0, 1].errorbar(
+                ophi,
+                self.psr.radio_resids,
+                yerr=self.psr.radio_resid_uncertainties,
+                color="red",
+                ls="none",
+                marker="x",
+            )
+            ax[1, 1].errorbar(
+                ophi,
+                self.radio_resids_MAP,
+                yerr=self.psr.radio_resid_uncertainties,
+                color="green",
+                ls="none",
+                marker="x",
+            )
+
+            ax[1, 1].set_xlabel("Orbital phase")
+            ax[0, 1].set_ylabel("Pre-fit residual")
+            ax[1, 1].set_ylabel("Post-fit residual")
 
         return ax
 
@@ -748,11 +756,11 @@ class GibbsResults(object):
 
         TASCidx = np.where(self.parameter_names == "TASC")[0]
         try:
-            FB0idx = np.where(self.parameter_names == "FB0")[0]
+            FB0idx = [np.where(self.parameter_names == "FB0")[0][0]]
         except:
-            FB0idx = np.where(self.parameter_names == "PB")[0]
-        FB1idx = np.where(self.parameter_names == "FB1")[0]
+            FB0idx = [np.where(self.parameter_names == "PB")[0][0]]
 
+        FB1idx = np.where(self.parameter_names == "FB1")[0]
         idxs = np.concatenate(
             (TASCidx, FB0idx, FB1idx, self.psr.OPVCinds, self.psr.OPVSinds)
         )
@@ -1341,7 +1349,7 @@ class GibbsResults(object):
             ) * u.s**2
 
             psd_f = self.psr.WXfreqs
-            psd = (0.5 * powers / (psd_f[1] - psd_f[0])).to_value(yunits)
+            psd = (powers / (psd_f[1] - psd_f[0])).to_value(yunits)
 
             # Pick the last point in the chain as a reproducible,
             # but "random" sample from which to estimate the WN level
@@ -1407,7 +1415,7 @@ class GibbsResults(object):
             powers = (OPV_amps[:, ::2] ** 2 + OPV_amps[:, 1::2] ** 2) * self.psr.PB0**2
 
             psd_f = self.psr.OPVfreqs
-            psd = (0.5 * powers / (psd_f[1] - psd_f[0])).to_value(yunits)
+            psd = (powers / (psd_f[1] - psd_f[0])).to_value(yunits)
 
             # Pick the last point in the chain as a reproducible,
             # but "random" sample from which to estimate the WN level
@@ -1539,7 +1547,7 @@ class GibbsResults(object):
 
         ax.plot(f.to_value(xunits), np.median(fit_psd, axis=1), color="red", zorder=0)
 
-        med_psd = np.median(psd, axis=0)
+        med_psd = np.mean(psd, axis=0) / 2.0
         psd_err_lo = med_psd - np.quantile(psd, norm.cdf(-1.0), axis=0)
         psd_err_hi = np.quantile(psd, norm.cdf(1.0), axis=0) - med_psd
 
@@ -1551,6 +1559,7 @@ class GibbsResults(object):
             linestyle="none",
             zorder=2,
         )
+
         # psd_err_lo = med_psd - np.quantile(psd, norm.cdf(-1.0), axis=0)
         # psd_err_hi = np.quantile(psd, norm.cdf(1.0), axis=0) - med_psd
 

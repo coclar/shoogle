@@ -127,7 +127,7 @@ class Gibbs(object):
         )
         if timfile is not None:
             self.radio_toas = toa.get_TOAs(timfile, planets=True)
-            self.radio_toa_uncerts = np.asarray(
+            self.radio_resid_uncertainties = np.asarray(
                 (self.radio_toas.get_errors() * self.timing_model.F0.quantity).to(
                     u.dimensionless_unscaled
                 ),
@@ -313,7 +313,13 @@ class Gibbs(object):
             self.radio_resids = np.asarray(
                 self.timing_model.phase(self.radio_toas).frac, dtype=float
             )
-            self.radio_resids -= np.mean(self.radio_resids)
+            self.radio_resids -= np.average(
+                self.radio_resids, weights=1.0 / self.radio_resid_uncertainties**2
+            )
+        else:
+            self.radio_resids = None
+            self.radio_resid_uncertainties = None
+            self.Mradio = None
 
         if self.nhyp > 0:
             if self.has_OPV:
@@ -329,9 +335,19 @@ class Gibbs(object):
                 self.noise_models,
                 self.parameter_scales,
                 PB0,
+                self.radio_resids,
+                self.radio_resid_uncertainties,
+                self.Mradio,
             )
         else:
-            self.timing_sampler = TimingModelSampler(self.phi, self.M, self.theta_prior)
+            self.timing_sampler = TimingModelSampler(
+                self.phi,
+                self.M,
+                self.theta_prior,
+                self.radio_resids,
+                self.radio_resid_uncertainties,
+                self.Mradio,
+            )
 
         return
 
@@ -481,7 +497,7 @@ class Gibbs(object):
 
         pint_pars = self.timing_model.get_params_dict()
         for i, name in enumerate(self.timing_parameter_names):
-            if name == "Offset":
+            if name == "Offset" or name == "RG_Offset":
                 continue
 
             par = pint_pars[name]
@@ -549,7 +565,6 @@ class Gibbs(object):
 
         if hasattr(self, "radio_toas"):
             Mradio *= self.timing_model.F0.value
-            self.radio_dphi_dtasc = Mradio[:, tasc_idx] / 86400.0
             self.Mradio = np.asarray(Mradio, dtype=float)
             self.parameter_scales = np.maximum(
                 np.max(np.abs(self.M), axis=0), np.max(np.abs(self.Mradio), axis=0)
