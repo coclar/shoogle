@@ -41,9 +41,9 @@ def dirichlet_to_unconstrained(A, K):
 
     Bk = A.copy()
 
-    U = 1.0 - Bk[0]
+    U = 1.0
 
-    for k in range(1, K):
+    for k in range(K):
         Bk = Bk.at[k].set(A[k] / U)
         U -= A[k]
 
