@@ -684,11 +684,27 @@ class TemplateSampler(object):
         logprob_fn = jax.jit(lambda x: self._log_post(x, phases, self.default_hyp))
         neg_logprob_fn = jax.jit(lambda x: -self._log_post(x, phases, self.default_hyp))
 
-        logL0 = logprob_fn(x0)
+        value_and_grad = jax.value_and_grad(logprob_fn)
+
+        def checked_logdensity(position, stage):
+            value, gradient = value_and_grad(position)
+            finite = (
+                jnp.all(jnp.isfinite(position))
+                & jnp.isfinite(value)
+                & jnp.all(jnp.isfinite(gradient))
+            )
+            if not finite:
+                raise ValueError(
+                    f"Template setup {stage} requires a finite position, "
+                    "log density, and gradient."
+                )
+            return value
+
+        logL0 = checked_logdensity(x0, "before LBFGS")
         optimiser = LBFGS(neg_logprob_fn)
         res = optimiser.run(x0)
         x1 = res.params
-        logL1 = logprob_fn(x1)
+        logL1 = checked_logdensity(x1, "before NUTS warm-up")
 
         print("Optimising template before burn-in:", logL0, "->", logL1)
         self.tau_0 = self._samples_to_phys(x1, self.default_hyp)[0]
