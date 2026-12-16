@@ -1,8 +1,7 @@
 import numpy as np
 import jax
 from jax.scipy.linalg import cholesky, cho_solve, solve_triangular
-from jax.scipy.special import expit, logit
-from jax.scipy.stats import beta
+from jax.scipy.special import betaln, expit, logit
 import jax.numpy as jnp
 from jaxopt import LBFGS
 import blackjax
@@ -84,28 +83,28 @@ def unconstrained_to_dirichlet(x, K, alpha_P=1.0, alpha_U=1.0):
                  Log-prior for the components, including the logit Jacobian.
     """
 
-    L = jnp.shape(x)[0]
-    mask = jnp.arange(L) < K
+    indices = jnp.arange(x.shape[0])
+    valid = indices < K
+    x = jnp.where(valid, x, 0.0)
+    beta_shape = jnp.where(valid, (K - indices - 1) * alpha_P + alpha_U, 1.0)
 
-    B = expit(x)
-    log_jac = jnp.sum(jnp.where(mask, jnp.log(B * (1 - B)), 0.0))
+    log_allocated_fraction = jax.nn.log_sigmoid(x)
+    log_retained_fraction = jnp.where(valid, jax.nn.log_sigmoid(-x), 0.0)
+    # Each component receives a fraction of the total left by the preceding components.
+    log_remaining = jnp.cumsum(
+        jnp.concatenate(
+            (jnp.zeros_like(log_retained_fraction[:1]), log_retained_fraction[:-1])
+        )
+    )
+    A = jnp.where(valid, jnp.exp(log_remaining + log_allocated_fraction), 0.0)
 
-    def scan_body(carry, Bk):
-        log_prior = carry[0]
-        R = carry[1]
-        k = carry[2]
-
-        valid = k < K
-        Bk_safe = jnp.where(valid, Bk, 0.5)
-        beta_safe = jnp.where(valid, (K - (k + 1)) * alpha_P + alpha_U, 0.5)
-        log_prior_new = beta.logpdf(Bk_safe, alpha_P, beta_safe) * valid
-
-        A = Bk * R * valid
-        k += 1
-
-        return (log_prior + log_prior_new, R - A, k), A
-
-    (log_prior, _, _), A = jax.lax.scan(scan_body, (log_jac, 1.0, 0), B)
+    # Beta log density plus the logit Jacobian, evaluated in logit space.
+    log_prior_terms = (
+        alpha_P * log_allocated_fraction
+        + beta_shape * log_retained_fraction
+        - betaln(alpha_P, beta_shape)
+    )
+    log_prior = jnp.sum(jnp.where(valid, log_prior_terms, 0.0))
 
     return A, log_prior
 
