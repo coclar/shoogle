@@ -1547,7 +1547,7 @@ class GibbsResults(object):
 
         ax.plot(f.to_value(xunits), np.median(fit_psd, axis=1), color="red", zorder=0)
 
-        med_psd = np.mean(psd, axis=0) / 2.0
+        med_psd = np.median(psd, axis=0)
         psd_err_lo = med_psd - np.quantile(psd, norm.cdf(-1.0), axis=0)
         psd_err_hi = np.quantile(psd, norm.cdf(1.0), axis=0) - med_psd
 
