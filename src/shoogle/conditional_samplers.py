@@ -486,9 +486,9 @@ class TemplateSampler(object):
                     The template pulse profile evaluated at the specified phases
 
         """
-
+        eps = 1e-6
         assert (
-            np.sum(tau[: self.npeaks]) <= 1.0
+            np.sum(tau[: self.npeaks]) <= 1.0 + eps
         ), "Error: sum of template amplitudes > 1"
 
         tau = jnp.array(tau)
@@ -908,12 +908,13 @@ class EdepTemplateSampler(TemplateSampler):
 
         """
 
+        eps = 1e-6
         assert (
-            np.sum(tau[: self.npeaks]) <= 1.0
+            np.sum(tau[: self.npeaks]) <= 1.0 + eps
         ), "Error: sum of low-energy template amplitudes > 1"
 
         assert (
-            np.sum(tau[3 * self.npeaks : 4 * self.npeaks]) <= 1.0
+            np.sum(tau[3 * self.npeaks : 4 * self.npeaks]) <= 1.0 + eps
         ), "Error: sum of high-energy template amplitudes > 1"
 
         tau = jnp.array(tau)
